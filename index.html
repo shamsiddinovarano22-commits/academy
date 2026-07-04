@@ -306,17 +306,19 @@ function initDB(){
 
 // Sahifa yuklanganda Firebase dan ma'lumot olish
 window.addEventListener('load',async()=>{
-  // Avval LP ni ko'rsatamiz
   document.getElementById('LP').style.display='flex';
-  // Firebase dan yuklaymiz
   await load();
-  // Session tekshirish
   const sess=sessionStorage.getItem('na_session');
   if(sess){
     try{
       const u=JSON.parse(sess);
       const found=DB.users.find(x=>x.id===u.id&&x.login===u.login&&x.password===u.password);
-      if(found){CU=found;document.getElementById('LP').style.display='none';document.getElementById('APP').style.display='block';refreshSB();nav('dash');}
+      if(found){
+        CU=found;
+        document.getElementById('LP').style.display='none';
+        document.getElementById('APP').style.display='block';
+        refreshSB();nav('dash');
+      }
     }catch(e){}
   }
 });
