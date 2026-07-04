@@ -262,11 +262,17 @@ async function load(){
   try{
     const r=await fetch(FB_URL+'/nadb.json');
     const d=await r.json();
-    if(d&&d.users){DB=d;}
-    else{initDB();await save();}
-  }catch(e){
-    initDB();
-  }
+    if(d&&d.users){
+      // Bo'sh fieldlarni to'ldirish
+      DB.users=d.users||[];
+      DB.teachers=d.teachers||[];
+      DB.students=d.students||[];
+      DB.enrollments=d.enrollments||[];
+      DB.tests=d.tests||[];
+      DB.att=d.att||{};
+      DB.pays=d.pays||{};
+    }else{initDB();await save();}
+  }catch(e){initDB();}
   DB_LOADED=true;
 }
 
