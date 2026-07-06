@@ -868,17 +868,75 @@ function _doDelEnr(eid){DB.enrollments=DB.enrollments.filter(function(e){return 
 var APM=CM;
 function aPay(m){
   APM=m;
-  var opts=MN().map(function(mn,i){return '<option value="'+(i+1)+'"'+(i+1===m?' selected':'')+'>'+mn+'</option>';}).join('');
-  var tot=0,pd=0;
-  DB.enrollments.forEach(function(en){var p=payOf(en.studentId,en.teacherId,m);if(p){tot+=p.amount||0;if(p.paid)pd+=p.amount||0;}});
-  var rows=DB.enrollments.map(function(en){
-    var s=gS(en.studentId),u=gUS(s),te=gT(en.teacherId),tu=gUT(te),p=payOf(en.studentId,en.teacherId,m);
-    return '<tr><td>'+(u?u.fullName:'')+'</td><td>'+gB(te?te.subject:'—')+'</td><td style="color:#888">'+(tu?tu.fullName:'—')+'</td><td>'+(p?FM(p.amount):'—')+'</td><td>'+(p&&p.paid?'<span class="BG bg2">&#10003; To\'langan</span>':'<span class="BG by">&#8987; Kutilmoqda</span>')+'</td><td>'+(p&&p.date?p.date:'—')+'</td></tr>';
-  }).join('');
-  set('<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px"><h2 style="font-size:16px;font-weight:800;color:#1a3a6b">To\'lovlar</h2><select class="SEL" onchange="aPay(parseInt(this.value))">'+opts+'</select></div>'+
-  '<div class="SG"><div class="SC gold"><div class="SL">Jami</div><div class="SV g">'+((tot/1000).toFixed(0))+'K</div></div><div class="SC"><div class="SL">To\'langan</div><div class="SV">'+((pd/1000).toFixed(0))+'K</div></div><div class="SC"><div class="SL">Qoldiq</div><div class="SV">'+((( tot-pd)/1000).toFixed(0))+'K</div></div><div class="SC"><div class="SL">Foiz</div><div class="SV">'+(tot?Math.round(pd/tot*100):0)+'%</div></div></div>'+
-  '<div class="CD">'+(DB.enrollments.length===0?noD('Yo\'q'):'<div class="TW"><table><thead><tr><th>O\'quvchi</th><th>Fan</th><th>O\'qituvchi</th><th>Summa</th><th>Holat</th><th>Sana</th></tr></thead><tbody>'+rows+'</tbody></table></div>')+'</div>');
+  var opts=MN().map(function(mn,i){return'<option value="'+(i+1)+'"'+(i+1===m?' selected':'')+'>'+mn+'</option>';}).join('');
+  
+  // Barcha o\'quvchilar uchun invoicelarni yaratamiz
+  DB.enrollments.forEach(function(en){generateInvoices(en.studentId,en.teacherId);});
+  
+  // Bu oy uchun barcha invoicelarni topamiz
+  var invs=(DB.invoices||[]).filter(function(i){return i.year===CY&&i.month===m;});
+  invs.forEach(function(i){updateInvoiceStatus(i);});
+  
+  var tot=0,pd=0,debt=0;
+  invs.forEach(function(i){tot+=i.totalAmount;pd+=i.paidAmount;debt+=i.totalAmount-i.paidAmount;});
+  
+  var rows='';
+  invs.forEach(function(inv){
+    var s=gS(inv.studentId),u=gUS(s),te=gT(inv.teacherId),tu=gUT(te);
+    var isLate=inv.status.includes('overdue');
+    var borderColor=inv.status==='paid'?'#27ae60':isLate?'#e74c3c':'#e0e8f0';
+    rows+='<div style="background:#fff;border:1.5px solid '+borderColor+';border-radius:12px;padding:14px;margin-bottom:10px;">';
+    rows+='<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;">';
+    rows+='<div style="display:flex;align-items:center;gap:10px;">';
+    rows+='<span class="AV av-m">'+ini(u?u.fullName:'')+'</span>';
+    rows+='<div>';
+    rows+='<div style="font-size:14px;font-weight:700;">'+esc(u?u.fullName:'')+'</div>';
+    rows+='<div style="font-size:11px;color:#888;">Fan: '+gB(te?te.subject:'—')+'</div>';
+    rows+='<div style="font-size:11px;color:#888;">O\'qituvchi: '+(tu?tu.fullName:'—')+'</div>';
+    rows+='<div style="font-size:11px;color:#888;">'+inv.days+' kun &times; '+FM(inv.dayRate)+'/kun</div>';
+    rows+='<div style="font-size:11px;color:'+(isLate?'#e74c3c':'#555')+';">Muddat: <b>'+inv.dueDate+'</b></div>';
+    rows+='</div></div>';
+    rows+='<div style="text-align:right;">';
+    rows+=statusBadge(inv);
+    rows+='<div style="font-size:15px;font-weight:700;color:#a07830;margin-top:4px;">'+FM(inv.totalAmount)+'</div>';
+    if(inv.paidAmount>0)rows+='<div style="font-size:12px;color:#27ae60;">To\'langan: '+FM(inv.paidAmount)+'</div>';
+    if(inv.totalAmount-inv.paidAmount>0)rows+='<div style="font-size:12px;color:#e74c3c;">Qoldiq: '+FM(inv.totalAmount-inv.paidAmount)+'</div>';
+    rows+='</div></div>';
+    // To\'lovlar tarixi
+    if(inv.payments.length>0){
+      rows+='<div style="margin-top:10px;padding-top:8px;border-top:1px solid #f0f4f8;">';
+      rows+='<div style="font-size:11px;font-weight:700;color:#888;margin-bottom:4px;">To\'lovlar tarixi:</div>';
+      inv.payments.forEach(function(pay){
+        rows+='<div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0;font-size:12px;">';
+        rows+='<span style="color:#27ae60;font-weight:700;">+'+FM(pay.amount)+'</span>';
+        rows+='<span style="color:#888;">'+pay.date+'</span>';
+        rows+='<span style="color:#aaa;">'+(pay.note?'('+esc(pay.note)+')':'')+'</span>';
+        rows+='</div>';
+      });
+      rows+='</div>';
+    }
+    // To\'lov tugmalari (admin ham qo\'sha oladi)
+    if(inv.status!=='paid'){
+      rows+='<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;">';
+      rows+='<button class="BT bt-g" onclick="showAddPay(&#x27;'+inv.id+'&#x27;,'+inv.totalAmount+','+inv.paidAmount+')">&#10133; To\'lov qo\'shish</button>';
+      rows+='<button class="BT bt-b" onclick="fullPay(&#x27;'+inv.id+'&#x27;,'+(inv.totalAmount-inv.paidAmount)+')">&#9989; To\'liq to\'lash</button>';
+      rows+='</div>';
+    }
+    rows+='</div>';
+  });
+  
+  set('<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:7px;">'+
+  '<h2 style="font-size:16px;font-weight:800;color:#1a3a6b;">To\'lovlar &mdash; '+MN()[m-1]+' '+CY+'</h2>'+
+  '<select class="SEL" onchange="aPay(parseInt(this.value))">'+opts+'</select></div>'+
+  '<div class="SG">'+
+  '<div class="SC gold"><div class="SL">Jami</div><div class="SV g">'+((tot/1000).toFixed(0))+'K</div></div>'+
+  '<div class="SC"><div class="SL">To\'langan</div><div class="SV">'+((pd/1000).toFixed(0))+'K</div></div>'+
+  '<div class="SC"><div class="SL">Qoldiq</div><div class="SV">'+((debt/1000).toFixed(0))+'K</div></div>'+
+  '<div class="SC"><div class="SL">Foiz</div><div class="SV">'+(tot?Math.round(pd/tot*100):0)+'%</div></div>'+
+  '</div>'+
+  '<div>'+(invs.length===0?noD('Bu oyda to\'lov yo\'q'):rows)+'</div>');
 }
+
 
 function aRep(){
   var rows=DB.teachers.map(function(te){
@@ -1149,7 +1207,7 @@ function doAddPay(invId) {
   var note = document.getElementById('pay-note').value.trim();
   if(!amt||amt<=0) return toast('Summani kiriting','er');
   var inv = addPayment(invId, amt, note);
-  if(inv) {toast('To\'lov qabul qilindi!','ok');cM();tPay(TPM);}
+  if(inv) {toast('To\'lov qabul qilindi!','ok');cM();refreshPayView();}
 }
 
 function fullPay(invId, amount) {
@@ -1164,13 +1222,20 @@ function fullPay(invId, amount) {
 function doFullPay(invId, amount) {
   var note = document.getElementById('pay-note2').value.trim();
   var inv = addPayment(invId, amount, note);
-  if(inv) {toast('To\'liq to\'landi!','ok');cM();tPay(TPM);}
+  if(inv) {toast('To\'liq to\'landi!','ok');cM();refreshPayView();}
+}
+
+// To\'lov ko\'rinishini yangilash (qaysi rolda bo\'lsa ham)
+function refreshPayView() {
+  if(CU.role==='admin') aPay(APM);
+  else if(CU.role==='teacher') tPay(TPM);
+  else sPay();
 }
 
 function cancelPay(invId, payId) {
   cancelPayment(invId, payId);
   toast('To\'lov bekor qilindi');
-  tPay(TPM);
+  refreshPayView();
 }
 
 function tTogPayNew(pKey,isPaid){
